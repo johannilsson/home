@@ -1,0 +1,8 @@
+.DS_Store
+local.env
+*.local
+fish_variables
+
+# Real git identities are untracked; only the *.example files are committed.
+.gitconfig-*
+!.gitconfig-*.example

@@ -1,0 +1,10 @@
+# Default identity, then per-directory rules. Later entries override earlier ones.
+[user]
+    name = Your Name
+    email = you@example.com
+
+[includeIf "gitdir:~/projects/private/"]
+    path = ~/.gitconfig-private
+
+[includeIf "gitdir:~/projects/employer/"]
+    path = ~/.gitconfig-work

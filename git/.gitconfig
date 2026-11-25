@@ -1,0 +1,7 @@
+[core]
+    editor = nvim
+
+# Identities and per-directory rules live in untracked files
+# (see the *.example files in this package). A missing file is ignored.
+[include]
+    path = ~/.gitconfig-local

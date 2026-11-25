@@ -1,0 +1,6 @@
+[user]
+    email = you@employer.example
+
+# One include per client, nested under the work identity.
+[includeIf "gitdir:~/projects/employer/client/"]
+    path = ~/.gitconfig-work-client

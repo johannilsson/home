@@ -1,0 +1,6 @@
+[user]
+    email = you@client.example
+
+# Optional: a dedicated SSH key for this client.
+# [core]
+#     sshCommand = ssh -i ~/.ssh/client_ed25519 -o IdentitiesOnly=yes

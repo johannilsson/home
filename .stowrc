@@ -1,0 +1,4 @@
+--target=~
+--no-folding
+--ignore=README.md
+--ignore=\.example$
