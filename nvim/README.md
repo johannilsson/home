@@ -32,6 +32,33 @@ Leader is **Space**.
 | `Space fr` | Recent files |
 | `Esc` | Clear search highlight |
 
+## Folio review
+
+Markdown files show the annotations an agent left with
+[Folio](https://github.com/johannilsson/folio): the target text is highlighted,
+proposed replacements and comments appear as virtual lines under it, and a sign
+marks the line. The plugin lives in [`.config/nvim/lua/folio/`](.config/nvim/lua/folio/)
+and calls the `folio` CLI (`review --json --positions`, which needs a build with
+[PR #156](https://github.com/johannilsson/folio/pull/156)). It polls the sidecar,
+so annotations appear while the agent writes them.
+
+After adding the `lua/` directory, run `stow -R nvim` once so it is linked.
+
+| Keys | Action |
+|---|---|
+| `]f` / `[f` | Next / previous annotation |
+| `Space mf` | Show the annotations on the cursor's line (diff, comment, thread) |
+| `Space ma` | Accept the annotation at the cursor: applies a suggestion, resolves a highlight, dismisses a comment |
+| `Space mx` | Reject it (a comment is dismissed) |
+
+Also `:FolioShow`, `:FolioAccept`, `:FolioReject`, `:FolioNext`, `:FolioPrev` and
+`:FolioRefresh`. Accept and reject act on the annotation the cursor is inside; when
+that is not clear (several on the line) they ask which. Accept rewrites the file,
+so it refuses while the buffer has unsaved changes; reject works any time. Annotations
+are placed by byte offsets in the saved file, so while the buffer has unsaved
+changes the marks stay as they were and refresh when you write. Replies and creating
+annotations are still to come.
+
 In the explorer: `Enter` opens, `a` adds a file (end with `/` for a folder),
 `d` deletes, `r` renames, `H` toggles hidden files, `?` shows all keys.
 

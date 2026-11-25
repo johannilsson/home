@@ -114,3 +114,6 @@ require("lazy").setup({
     },
   },
 })
+
+-- Folio: show an agent's review annotations on markdown files (lua/folio/)
+require("folio").setup()
