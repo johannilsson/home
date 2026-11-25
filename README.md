@@ -11,9 +11,13 @@ Each top-level directory is a package that mirrors `$HOME`.
 
     brew install stow
     cd ~/projects/private/home2
-    stow fish ghostty tmux git
+    stow fish ghostty tmux git nvim
 
 Preview first with `stow -nv <package>`.
+
+## Neovim
+
+See [`nvim/README.md`](nvim/README.md) for install notes and key bindings.
 
 ## Light/dark theme
 
