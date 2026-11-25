@@ -9,8 +9,9 @@ Each top-level directory is a package that mirrors `$HOME`.
 
 ## Install
 
-    brew install stow
+    xcode-select --install   # C compiler, needed by Neovim's Treesitter
     cd ~/projects/private/home2
+    brew bundle              # tools, Ghostty and the font from the Brewfile
     stow fish ghostty tmux git nvim
 
 Preview first with `stow -nv <package>`.
