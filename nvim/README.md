@@ -38,7 +38,8 @@ Leader is **Space**.
 
 Markdown files show the annotations an agent left with
 [Folio](https://github.com/johannilsson/folio): the target text is highlighted,
-proposed replacements and comments appear as virtual lines under it, and a sign
+proposed text appears inline where it would go (after the struck-through text it
+replaces), comments appear as virtual lines under the paragraph, and a sign
 marks the line. The plugin lives in [`.config/nvim/lua/folio/`](.config/nvim/lua/folio/)
 and calls the `folio` CLI (`review --json --positions`, which needs a build with
 [PR #156](https://github.com/johannilsson/folio/pull/156)). It polls the sidecar,
@@ -58,6 +59,13 @@ whenever a file is added under `lua/folio/`; until then `require` fails with
 | `Space mc` | Comment: on the cursor (normal) or the selection (visual) |
 | `Space ms` / `md` / `mh` | Visual: suggest replacing / deleting the selection, or highlight it |
 | `Space mi` | Suggest inserting text at the cursor |
+| Click | On annotated text: show that annotation. On a sign: show all on the line |
+| Right-click | Folio entries at the top of the menu: show, accept, reject, reply, comment (and suggest, delete, highlight on a selection) |
+
+The card has buttons under each annotation (Accept, Reject, Reply; Resolve for a
+highlight, Dismiss for a comment). The card takes focus when it opens: click a
+button, or press `a`, `x` or `r` in the annotation you want. `q`, `Esc` or leaving
+the card closes it.
 
 Also `:FolioShow`, `:FolioAccept`, `:FolioReject`, `:FolioNext`, `:FolioPrev` and
 `:FolioRefresh`. Accept and reject act on the annotation the cursor is inside; when

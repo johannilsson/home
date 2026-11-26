@@ -15,14 +15,18 @@ function M.define_highlights()
     vim.api.nvim_set_hl(0, name, vim.tbl_extend("force", get(from), extra or {}))
   end
   -- Read like a diff: removed text red and struck through, added text green.
-  derive("FolioDelete", "DiffDelete", { strikethrough = true })
-  derive("FolioReplace", "DiffDelete", { strikethrough = true })
+  -- The diff backgrounds alone are faint in many themes, so the text is coloured too.
+  local removed = get("DiagnosticError").fg or get("Removed").fg
+  local added = get("Added").fg or get("DiagnosticOk").fg
+  derive("FolioDelete", "DiffDelete", { fg = removed, strikethrough = true })
+  derive("FolioReplace", "DiffDelete", { fg = removed, strikethrough = true })
   derive("FolioHighlight", "DiffText", {})
-  derive("FolioAdded", "DiffAdd", {})
+  derive("FolioAdded", "DiffAdd", { fg = added, bold = true })
   derive("FolioNote", "DiagnosticInfo", {})
   -- A commented span: underlined in the note colour, the text itself left as it is.
   vim.api.nvim_set_hl(0, "FolioCommentSpan", { underline = true, sp = get("DiagnosticInfo").fg })
   derive("FolioWarn", "DiagnosticWarn", {})
+  derive("FolioButton", "DiagnosticInfo", { bold = true })
 end
 
 --- Byte offset of the start of every line, as the CLI counts them in the saved file.
@@ -84,18 +88,10 @@ local function block(first, rest, text, hl, width)
   return out
 end
 
---- The lines drawn under an annotation, like a unified diff: the added text on `+` lines (the
---- removed text is the highlighted target above), then the comment with its thread size.
+--- The lines drawn under an annotation: the comment with its thread size. (Added text is
+--- drawn inline, where it would go.)
 local function virtual_lines(a, width)
   local out = {}
-  if (a.kind == "replace" or a.kind == "insert") and a.replacement ~= "" then
-    for _, line in ipairs(block("+ ", "  ", a.replacement, "FolioAdded", width)) do
-      -- padded, so the green runs the width of the text like a diff line
-      local text = line[1][1]
-      line[1][1] = text .. string.rep(" ", width - vim.fn.strdisplaywidth(text))
-      table.insert(out, line)
-    end
-  end
   if a.comment and a.comment ~= "" then
     local replies = a.replies and #a.replies > 0 and (" (+" .. #a.replies .. ")") or ""
     local who = a.author and (a.author .. ": ") or ""
@@ -145,6 +141,14 @@ function M.render(buf, anns)
           virt_text = { { "●", "FolioNote" } }, virt_text_pos = "inline", right_gravity = false,
         })
       end
+      -- The added text, in the line where it would go: after the struck-through target of a
+      -- replace, at the insertion point of an insert. Line breaks in it show as ↵.
+      if (a.kind == "replace" or a.kind == "insert") and (a.replacement or "") ~= "" then
+        vim.api.nvim_buf_set_extmark(buf, ns, erow, ecol, {
+          virt_text = { { (a.replacement:gsub("\r?\n", "↵")), "FolioAdded" } },
+          virt_text_pos = "inline", right_gravity = false,
+        })
+      end
       local vlines = virtual_lines(a, width)
       if #vlines > 0 then
         vim.api.nvim_buf_set_extmark(buf, ns, erow, 0, { virt_lines = vlines })
@@ -186,6 +190,22 @@ function M.under_cursor(items, row, col)
   for _, it in ipairs(items) do
     if row >= it.srow and row <= it.erow then return it end
   end
+end
+
+--- The items whose span contains (row, col), the narrowest first. A span's end counts, so a
+--- click on text drawn inline after it (a replacement, an insertion) finds it.
+function M.at(items, row, col)
+  local out = {}
+  for _, it in ipairs(items) do
+    if (row > it.srow or (row == it.srow and col >= it.scol))
+      and (row < it.erow or (row == it.erow and col <= it.ecol)) then
+      table.insert(out, it)
+    end
+  end
+  table.sort(out, function(x, y)
+    return (x.erow - x.srow) * 1000 + (x.ecol - x.scol) < (y.erow - y.srow) * 1000 + (y.ecol - y.scol)
+  end)
+  return out
 end
 
 --- The items an action at the cursor could mean: those whose span contains the cursor, or when
@@ -274,14 +294,108 @@ function M.card_lines(a)
   return lines
 end
 
-function M.show(items)
-  local lines = {}
+-- The card's buttons per kind: label, key, and the action it asks for.
+local BUTTONS = {
+  replace = { { "Accept", "a", "accept" }, { "Reject", "x", "reject" }, { "Reply", "r", "reply" } },
+  highlight = { { "Resolve", "a", "accept" }, { "Reject", "x", "reject" }, { "Reply", "r", "reply" } },
+  comment = { { "Dismiss", "x", "reject" }, { "Reply", "r", "reply" } },
+}
+BUTTONS.delete, BUTTONS.insert = BUTTONS.replace, BUTTONS.replace
+
+--- The line of buttons for `a`, and the byte range of each in it.
+local function button_line(a)
+  local text, spans = "", {}
+  for i, b in ipairs(BUTTONS[a.kind] or {}) do
+    if i > 1 then text = text .. "   " end
+    local label = b[1] .. " (" .. b[2] .. ")"
+    table.insert(spans, { from = #text, to = #text + #label, key = b[2], action = b[3] })
+    text = text .. label
+  end
+  return text, spans
+end
+
+local card_ns = vim.api.nvim_create_namespace("folio_card")
+
+--- The card for `items`. With `on_action`, each annotation gets a line of buttons and the card
+--- takes focus: click a button, or press its key (it acts on the annotation the cursor is in).
+--- The card closes, then `on_action(action, item)` runs with "accept", "reject" or "reply".
+function M.show(items, on_action)
+  local lines, entries = {}, {}
   for i, item in ipairs(items) do
     if i > 1 then vim.list_extend(lines, { "", "---", "" }) end
     vim.list_extend(lines, M.card_lines(item.ann))
+    if on_action then
+      local text, spans = button_line(item.ann)
+      if text ~= "" then
+        vim.list_extend(lines, { "", text })
+        table.insert(entries, { text = text, spans = spans, item = item })
+      end
+    end
   end
-  vim.lsp.util.open_floating_preview(lines, "markdown", {
+  local fbuf, fwin = vim.lsp.util.open_floating_preview(lines, "markdown", {
     border = "rounded", max_width = 80, wrap = true, focus_id = "folio_card",
+  })
+  if not on_action or #entries == 0 then return end
+
+  -- Find the button lines in the card as drawn (markdown can be reflowed when it is shown).
+  local drawn, from, found = vim.api.nvim_buf_get_lines(fbuf, 0, -1, false), 1, {}
+  for _, e in ipairs(entries) do
+    for r = from, #drawn do
+      if drawn[r] == e.text then
+        table.insert(found, { row = r - 1, spans = e.spans, item = e.item })
+        from = r + 1
+        break
+      end
+    end
+  end
+  vim.api.nvim_buf_clear_namespace(fbuf, card_ns, 0, -1)
+  for _, f in ipairs(found) do
+    for _, sp in ipairs(f.spans) do
+      vim.api.nvim_buf_set_extmark(fbuf, card_ns, f.row, sp.from, { end_col = sp.to, hl_group = "FolioButton" })
+    end
+  end
+
+  local function run(sp, item)
+    if vim.api.nvim_win_is_valid(fwin) then vim.api.nvim_win_close(fwin, true) end
+    on_action(sp.action, item)
+  end
+  local opts = { buffer = fbuf, nowait = true, silent = true }
+  for _, key in ipairs({ "a", "x", "r" }) do
+    vim.keymap.set("n", key, function()
+      -- the annotation the cursor is in: the first whose buttons are at or below it
+      local row = vim.api.nvim_win_get_cursor(0)[1] - 1
+      for _, f in ipairs(found) do
+        if f.row >= row then
+          for _, sp in ipairs(f.spans) do
+            if sp.key == key then return run(sp, f.item) end
+          end
+          return
+        end
+      end
+    end, opts)
+  end
+  vim.keymap.set("n", "<LeftRelease>", function()
+    local pos = vim.fn.getmousepos()
+    if pos.winid ~= fwin then return end
+    for _, f in ipairs(found) do
+      if f.row == pos.line - 1 then
+        for _, sp in ipairs(f.spans) do
+          if pos.column - 1 >= sp.from and pos.column - 1 < sp.to then return run(sp, f.item) end
+        end
+      end
+    end
+  end, opts)
+  vim.keymap.set("n", "<Esc>", function() vim.api.nvim_win_close(fwin, true) end, opts)
+
+  -- Focused, so its keys work straight away; it closes when you leave it.
+  vim.api.nvim_set_current_win(fwin)
+  vim.api.nvim_create_autocmd("WinLeave", {
+    buffer = fbuf, once = true,
+    callback = function()
+      vim.schedule(function()
+        if vim.api.nvim_win_is_valid(fwin) then vim.api.nvim_win_close(fwin, true) end
+      end)
+    end,
   })
 end
 

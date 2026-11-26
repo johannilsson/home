@@ -13,6 +13,8 @@ local defaults = {
   cmd = "folio",
   author = "me", -- who your replies and annotations are from
   poll_ms = 300, -- how often the sidecar is checked for changes
+  mouse = true, -- clicking an annotation (or its sign) opens its card
+  menu = true, -- Folio entries in the right-click menu
   -- Buffer-local keys for markdown files; set one to false to leave it unmapped.
   keys = {
     next = "]f", prev = "[f", show = "<leader>mf", accept = "<leader>ma", reject = "<leader>mx",
@@ -144,6 +146,11 @@ function M.attach(buf)
   add_map("x", config.keys.delete, "delete", "suggest deleting")
   add_map("x", config.keys.highlight, "highlight", "highlight")
   add_map("n", config.keys.insert, "insert", "suggest an insertion")
+  if config.mouse then
+    -- On release, so the press has already moved the cursor; a drag ends in visual mode
+    -- and is left alone.
+    vim.keymap.set("n", "<LeftRelease>", M.click, { buffer = buf, desc = "Folio: show the clicked annotation" })
+  end
 
   -- `check --json` reports the sidecar path, also when the sidecar does not exist yet.
   cli.json({ "check", file, "--json" }, function(data, err)
@@ -170,15 +177,6 @@ local function current()
   return state[buf], buf
 end
 
-function M.show()
-  local st = current()
-  if not st then return notify("not a Folio buffer") end
-  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
-  local items = ui.on_row(st.items, row - 1, col)
-  if #items == 0 then return notify("no annotation here") end
-  ui.show(items)
-end
-
 --- The annotation to act on: the one at the cursor, or the user's pick when several fit.
 local function choose(st, verb, cb)
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
@@ -191,10 +189,10 @@ local function choose(st, verb, cb)
 end
 
 --- Accept (applies a suggestion to the file; resolves a highlight; dismisses a comment) or
---- reject the annotation at the cursor.
-local function resolve(verb)
-  local st, buf = current()
-  if not st then return notify("not a Folio buffer") end
+--- reject `item` in `buf`.
+local function act(verb, item, buf)
+  local st = state[buf]
+  if not st then return end
   -- Accepting rewrites the file: unsaved changes in the buffer would clash with it.
   if verb == "accept" then
     pcall(vim.cmd.checktime, buf)
@@ -202,36 +200,79 @@ local function resolve(verb)
       return notify("write the buffer first (:w): accepting changes the file on disk", vim.log.levels.WARN)
     end
   end
-  choose(st, verb == "accept" and "Accept" or "Reject", function(item)
-    local a = item.ann
-    cli.run({ verb, st.file, a.id }, function(res, err)
-      if not res or res.code ~= 0 then
-        local msg = res and vim.trim((res.stderr ~= "" and res.stderr) or res.stdout) or err
-        return notify(verb .. " failed: " .. msg, vim.log.levels.ERROR)
-      end
-      local did = a.kind == "comment" and "dismissed" or (verb == "accept" and "accepted" or "rejected")
-      notify(did .. " " .. a.kind .. " " .. a.id)
-      M.refresh(buf)
-    end)
+  local a = item.ann
+  cli.run({ verb, st.file, a.id }, function(res, err)
+    if not res or res.code ~= 0 then
+      local msg = res and vim.trim((res.stderr ~= "" and res.stderr) or res.stdout) or err
+      return notify(verb .. " failed: " .. msg, vim.log.levels.ERROR)
+    end
+    local did = a.kind == "comment" and "dismissed" or (verb == "accept" and "accepted" or "rejected")
+    notify(did .. " " .. a.kind .. " " .. a.id)
+    M.refresh(buf)
   end)
+end
+
+--- Reply on the thread of `item` in `buf`.
+local function reply_to(item, buf)
+  local st = state[buf]
+  if not st then return end
+  input.open({ title = "Reply to " .. item.ann.kind .. " by " .. item.ann.author }, function(text)
+    cli.run({ "reply", st.file, item.ann.id, "--body=" .. text, "--author=" .. config.author, "--source=local" },
+      function(res, err)
+        if not res or res.code ~= 0 then
+          return notify("reply failed: " .. (res and vim.trim(res.stderr) or err), vim.log.levels.ERROR)
+        end
+        notify("replied")
+        M.refresh(buf)
+      end)
+  end)
+end
+
+local function resolve(verb)
+  local st, buf = current()
+  if not st then return notify("not a Folio buffer") end
+  choose(st, verb == "accept" and "Accept" or "Reject", function(item) act(verb, item, buf) end)
 end
 
 --- Reply on the thread of the annotation at the cursor.
 function M.reply()
   local st, buf = current()
   if not st then return notify("not a Folio buffer") end
-  choose(st, "Reply to", function(item)
-    input.open({ title = "Reply to " .. item.ann.kind .. " by " .. item.ann.author }, function(text)
-      cli.run({ "reply", st.file, item.ann.id, "--body=" .. text, "--author=" .. config.author, "--source=local" },
-        function(res, err)
-          if not res or res.code ~= 0 then
-            return notify("reply failed: " .. (res and vim.trim(res.stderr) or err), vim.log.levels.ERROR)
-          end
-          notify("replied")
-          M.refresh(buf)
-        end)
-    end)
+  choose(st, "Reply to", function(item) reply_to(item, buf) end)
+end
+
+--- The card for `items`, with buttons that act on them in the current buffer.
+local function card(items)
+  local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+  ui.show(items, function(action, item)
+    if vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win) end
+    if action == "reply" then reply_to(item, buf) else act(action, item, buf) end
   end)
+end
+
+function M.show()
+  local st = current()
+  if not st then return notify("not a Folio buffer") end
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local items = ui.on_row(st.items, row - 1, col)
+  if #items == 0 then return notify("no annotation here") end
+  card(items)
+end
+
+--- A click: the card for the annotation clicked on, or for every one on the line when the
+--- click was on a sign. A click anywhere else does nothing.
+function M.click()
+  local st = current()
+  local pos = vim.fn.getmousepos()
+  if not st or pos.winid ~= vim.api.nvim_get_current_win() or pos.line == 0 then return end
+  local row = pos.line - 1
+  local items
+  if pos.wincol <= vim.fn.getwininfo(pos.winid)[1].textoff then
+    items = ui.on_row(st.items, row, 0)
+  else
+    items = ui.at(st.items, row, vim.api.nvim_win_get_cursor(0)[2])
+  end
+  if #items > 0 then card(items) end
 end
 
 --- Add an annotation of `kind` for the selection (or the cursor). Replace and insert ask for the
@@ -287,6 +328,42 @@ function M.jump(dir)
   vim.api.nvim_win_set_cursor(0, { item.srow + 1, item.scol })
 end
 
+-- Right-click menu entries: menu name, modes, command, and when they show.
+local MENU = {
+  { "Folio:\\ Show", "a", "show", "annotation" },
+  { "Folio:\\ Accept", "a", "accept", "annotation" },
+  { "Folio:\\ Reject", "a", "reject", "annotation" },
+  { "Folio:\\ Reply", "a", "reply", "annotation" },
+  { "Folio:\\ Comment", "a", "add('comment')", "buffer" },
+  { "Folio:\\ Suggest\\ replacement", "v", "add('replace')", "buffer" },
+  { "Folio:\\ Suggest\\ deleting", "v", "add('delete')", "buffer" },
+  { "Folio:\\ Highlight", "v", "add('highlight')", "buffer" },
+}
+
+--- Adds the Folio entries at the top of the right-click menu, shown only in Folio buffers (and
+--- the annotation ones only on an annotation). The click has moved the cursor by then
+--- ('mousemodel' popup_setpos, the default), so the entries act where you clicked.
+function M.setup_menu(group)
+  for i, m in ipairs(MENU) do
+    local cmd = m[3]:find("%(") and m[3] or (m[3] .. "()")
+    vim.cmd(string.format("%snoremenu 1.%d PopUp.%s <Cmd>lua require('folio').%s<CR>", m[2], 10 + i, m[1], cmd))
+  end
+  vim.cmd("anoremenu 1.30 PopUp.-folio- <Nop>")
+  vim.api.nvim_create_autocmd("MenuPopup", {
+    group = group,
+    callback = function()
+      local st = state[vim.api.nvim_get_current_buf()]
+      local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+      local on_ann = st and #ui.candidates(st.items, row - 1, col) > 0
+      for _, m in ipairs(MENU) do
+        local show = st and (m[4] == "buffer" or on_ann)
+        vim.cmd(string.format("silent! %smenu %s PopUp.%s", m[2], show and "enable" or "disable", m[1]))
+      end
+      vim.cmd(string.format("silent! amenu %s PopUp.-folio-", st and "enable" or "disable"))
+    end,
+  })
+end
+
 function M.setup(opts)
   config = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts or {})
   cli.cmd = config.cmd
@@ -329,6 +406,8 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("FolioReject", M.reject, {})
   vim.api.nvim_create_user_command("FolioNext", function() M.jump(1) end, {})
   vim.api.nvim_create_user_command("FolioPrev", function() M.jump(-1) end, {})
+
+  if config.menu then M.setup_menu(group) end
 
   -- A markdown buffer opened before setup ran (e.g. when setup runs late).
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
