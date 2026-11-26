@@ -42,7 +42,9 @@ and calls the `folio` CLI (`review --json --positions`, which needs a build with
 [PR #156](https://github.com/johannilsson/folio/pull/156)). It polls the sidecar,
 so annotations appear while the agent writes them.
 
-After adding the `lua/` directory, run `stow -R nvim` once so it is linked.
+Stow links files one by one here (`--no-folding`), so run `stow -R nvim` again
+whenever a file is added under `lua/folio/`; until then `require` fails with
+"module not found".
 
 | Keys | Action |
 |---|---|
