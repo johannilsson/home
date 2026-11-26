@@ -3,15 +3,26 @@
 -- so annotations appear while the agent writes them.
 local cli = require("folio.cli")
 local ui = require("folio.ui")
+local input = require("folio.input")
+local annotate = require("folio.annotate")
 
 local M = {}
 local uv = vim.uv or vim.loop
 
 local defaults = {
   cmd = "folio",
+  author = "me", -- who your replies and annotations are from
   poll_ms = 300, -- how often the sidecar is checked for changes
   -- Buffer-local keys for markdown files; set one to false to leave it unmapped.
-  keys = { next = "]f", prev = "[f", show = "<leader>mf", accept = "<leader>ma", reject = "<leader>mx" },
+  keys = {
+    next = "]f", prev = "[f", show = "<leader>mf", accept = "<leader>ma", reject = "<leader>mx",
+    reply = "<leader>mp",
+    comment = "<leader>mc",   -- normal: at the cursor; visual: on the selection
+    suggest = "<leader>ms",   -- visual: propose replacing the selection
+    delete = "<leader>md",    -- visual: propose deleting the selection
+    highlight = "<leader>mh", -- visual: flag the selection
+    insert = "<leader>mi",    -- normal: propose inserting text at the cursor
+  },
 }
 local config = vim.deepcopy(defaults)
 
@@ -124,6 +135,15 @@ function M.attach(buf)
   map(config.keys.show, M.show, "Folio: show annotation")
   map(config.keys.accept, M.accept, "Folio: accept annotation")
   map(config.keys.reject, M.reject, "Folio: reject annotation")
+  map(config.keys.reply, M.reply, "Folio: reply")
+  local function add_map(modes, lhs, kind, desc)
+    if lhs then vim.keymap.set(modes, lhs, function() M.add(kind) end, { buffer = buf, desc = "Folio: " .. desc }) end
+  end
+  add_map({ "n", "x" }, config.keys.comment, "comment", "comment")
+  add_map("x", config.keys.suggest, "replace", "suggest a replacement")
+  add_map("x", config.keys.delete, "delete", "suggest deleting")
+  add_map("x", config.keys.highlight, "highlight", "highlight")
+  add_map("n", config.keys.insert, "insert", "suggest an insertion")
 
   -- `check --json` reports the sidecar path, also when the sidecar does not exist yet.
   cli.json({ "check", file, "--json" }, function(data, err)
@@ -196,6 +216,65 @@ local function resolve(verb)
   end)
 end
 
+--- Reply on the thread of the annotation at the cursor.
+function M.reply()
+  local st, buf = current()
+  if not st then return notify("not a Folio buffer") end
+  choose(st, "Reply to", function(item)
+    input.open({ title = "Reply to " .. item.ann.kind .. " by " .. item.ann.author }, function(text)
+      cli.run({ "reply", st.file, item.ann.id, "--body=" .. text, "--author=" .. config.author, "--source=local" },
+        function(res, err)
+          if not res or res.code ~= 0 then
+            return notify("reply failed: " .. (res and vim.trim(res.stderr) or err), vim.log.levels.ERROR)
+          end
+          notify("replied")
+          M.refresh(buf)
+        end)
+    end)
+  end)
+end
+
+--- Add an annotation of `kind` for the selection (or the cursor). Replace and insert ask for the
+--- new text first; the others take an optional one-line comment (a comment needs its text).
+function M.add(kind)
+  local st, buf = current()
+  if not st then return notify("not a Folio buffer") end
+  local span = annotate.span(buf)
+  local needs_selection = kind ~= "comment" and kind ~= "insert"
+  if needs_selection and span.text == "" then return notify("select the text first (visual mode)") end
+  if kind == "insert" and span.text ~= "" then return notify("insert works at the cursor, not on a selection") end
+  if kind == "replace" and span.text:find("^%s*$") then return notify("select some text to replace") end
+
+  local function create(fields)
+    fields.kind = kind
+    if kind ~= "comment" and kind ~= "insert" then fields.target = span.text end
+    if kind == "comment" and span.text ~= "" then fields.target = span.text end
+    annotate.create(cli, st.file, buf, span, fields, config.author, function(id)
+      notify("added " .. kind .. " " .. id)
+      M.refresh(buf)
+    end)
+  end
+  local function with_comment(fields)
+    vim.ui.input({ prompt = "Comment (optional): " }, function(c)
+      if c == nil then return end
+      if c ~= "" then fields.comment = c end
+      create(fields)
+    end)
+  end
+
+  if kind == "comment" then
+    input.open({ title = "Comment" }, function(text) create({ comment = text }) end)
+  elseif kind == "replace" then
+    input.open({ title = "Replace with", text = span.text, keep_space = true }, function(text)
+      with_comment({ replacement = text })
+    end)
+  elseif kind == "insert" then
+    input.open({ title = "Insert at cursor", keep_space = true }, function(text) with_comment({ replacement = text }) end)
+  else
+    with_comment({})
+  end
+end
+
 function M.accept() resolve("accept") end
 function M.reject() resolve("reject") end
 
@@ -244,6 +323,8 @@ function M.setup(opts)
 
   vim.api.nvim_create_user_command("FolioRefresh", function() M.refresh(0) end, {})
   vim.api.nvim_create_user_command("FolioShow", M.show, {})
+  vim.api.nvim_create_user_command("FolioReply", M.reply, {})
+  vim.api.nvim_create_user_command("FolioComment", function() M.add("comment") end, {})
   vim.api.nvim_create_user_command("FolioAccept", M.accept, {})
   vim.api.nvim_create_user_command("FolioReject", M.reject, {})
   vim.api.nvim_create_user_command("FolioNext", function() M.jump(1) end, {})

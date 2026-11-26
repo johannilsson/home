@@ -3,7 +3,7 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("folio")
 local ICON = { replace = "~", delete = "-", insert = "+", comment = "●", highlight = "▎" }
-local TARGET_HL = { replace = "FolioReplace", delete = "FolioDelete", highlight = "FolioHighlight" }
+local TARGET_HL = { replace = "FolioReplace", delete = "FolioDelete", highlight = "FolioHighlight", comment = "FolioCommentSpan" }
 
 --- Highlight groups, derived from the colorscheme so they follow light/dark changes.
 function M.define_highlights()
@@ -20,6 +20,8 @@ function M.define_highlights()
   derive("FolioHighlight", "DiffText", {})
   derive("FolioAdded", "DiffAdd", {})
   derive("FolioNote", "DiagnosticInfo", {})
+  -- A commented span: underlined in the note colour, the text itself left as it is.
+  vim.api.nvim_set_hl(0, "FolioCommentSpan", { underline = true, sp = get("DiagnosticInfo").fg })
   derive("FolioWarn", "DiagnosticWarn", {})
 end
 
@@ -137,6 +139,12 @@ function M.render(buf, anns)
         sign_text = ICON[a.kind] or "?",
         sign_hl_group = a.kind == "delete" and "FolioDelete" or "FolioNote",
       })
+      -- A comment on no text: mark the point it is anchored at.
+      if a.kind == "comment" and erow == srow and ecol == scol then
+        vim.api.nvim_buf_set_extmark(buf, ns, srow, scol, {
+          virt_text = { { "●", "FolioNote" } }, virt_text_pos = "inline", right_gravity = false,
+        })
+      end
       local vlines = virtual_lines(a, width)
       if #vlines > 0 then
         vim.api.nvim_buf_set_extmark(buf, ns, erow, 0, { virt_lines = vlines })

@@ -50,14 +50,21 @@ After adding the `lua/` directory, run `stow -R nvim` once so it is linked.
 | `Space mf` | Show the annotations on the cursor's line (diff, comment, thread) |
 | `Space ma` | Accept the annotation at the cursor: applies a suggestion, resolves a highlight, dismisses a comment |
 | `Space mx` | Reject it (a comment is dismissed) |
+| `Space mp` | Reply on the thread of the annotation at the cursor |
+| `Space mc` | Comment: on the cursor (normal) or the selection (visual) |
+| `Space ms` / `md` / `mh` | Visual: suggest replacing / deleting the selection, or highlight it |
+| `Space mi` | Suggest inserting text at the cursor |
 
 Also `:FolioShow`, `:FolioAccept`, `:FolioReject`, `:FolioNext`, `:FolioPrev` and
 `:FolioRefresh`. Accept and reject act on the annotation the cursor is inside; when
 that is not clear (several on the line) they ask which. Accept rewrites the file,
 so it refuses while the buffer has unsaved changes; reject works any time. Annotations
 are placed by byte offsets in the saved file, so while the buffer has unsaved
-changes the marks stay as they were and refresh when you write. Replies and creating
-annotations are still to come.
+changes the marks stay as they were and refresh when you write. Replies, comments and
+suggestions are written in a small float: `Ctrl+s` (or `:w`) saves, `q` cancels. They
+are added as `me` / `local`; set `author` in `setup()` to change the name. The text
+before the selection is used to anchor the annotation, extended until it is unique
+in the file.
 
 In the explorer: `Enter` opens, `a` adds a file (end with `/` for a folder),
 `d` deletes, `r` renames, `H` toggles hidden files, `?` shows all keys.
