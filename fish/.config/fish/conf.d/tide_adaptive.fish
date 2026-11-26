@@ -8,16 +8,25 @@ status is-interactive; or return
 # Segment backgrounds need a subtle shade that no ANSI palette color provides in
 # both themes, so pick one from the macOS appearance. Re-checked before every
 # prompt so a running shell follows the OS when it flips.
+set -g _tide_adaptive_pwd_src (functions --details _tide_pwd)
 function _tide_adaptive_bg --on-event fish_prompt
     if defaults read -g AppleInterfaceStyle &>/dev/null
         set -f bg 1C1C1C
     else
         set -f bg EAEEF2
     end
-    test "$tide_pwd_bg_color" = $bg; and return
+    # Compare against what this shell last applied, not the variable itself: it
+    # can already hold the right shade (inherited or from a reload) while
+    # _tide_pwd still carries the old one.
+    test "$_tide_adaptive_applied" = $bg; and return
+    set -g _tide_adaptive_applied $bg
     for v in (set --names | string match -r '^tide_.*_bg_color.*')
         set -gx $v $bg
     end
+    # Tide's _tide_pwd function bakes the pwd background into its body when
+    # fish_prompt is set up, so regenerate it or the directory segment keeps
+    # the old shade.
+    test -n "$_tide_adaptive_pwd_src"; and source $_tide_adaptive_pwd_src
 end
 _tide_adaptive_bg
 
