@@ -107,11 +107,22 @@ require("lazy").setup({
     build = ":TSUpdate",
     main = "nvim-treesitter.configs",
     opts = {
-      ensure_installed = { "lua", "vim", "vimdoc", "bash", "json", "yaml", "markdown" },
+      ensure_installed = { "lua", "vim", "vimdoc", "bash", "json", "yaml", "markdown", "markdown_inline" },
       auto_install = true,      -- install parsers for new languages on open
       highlight = { enable = true },
       indent = { enable = true },
     },
+  },
+
+  -- Render markdown in the buffer (headings, code blocks, tables, checkboxes)
+  {
+    "MeanderingProgrammer/render-markdown.nvim",
+    dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-tree/nvim-web-devicons" },
+    ft = "markdown",
+    keys = {
+      { "<leader>mr", "<cmd>RenderMarkdown toggle<CR>", desc = "Toggle markdown rendering" },
+    },
+    opts = {},
   },
 })
 

@@ -1,6 +1,7 @@
 # nvim
 
-Simple Neovim config: file explorer, search, syntax highlighting, theme.
+Simple Neovim config: file explorer, search, syntax highlighting, markdown
+rendering, theme.
 Config: [`.config/nvim/init.lua`](.config/nvim/init.lua)
 
 ## Install
@@ -30,6 +31,7 @@ Leader is **Space**.
 | `Space fw` | Grep word under cursor |
 | `Space fb` | Open buffers |
 | `Space fr` | Recent files |
+| `Space mr` | Toggle markdown rendering |
 | `Esc` | Clear search highlight |
 
 ## Folio review
