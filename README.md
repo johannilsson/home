@@ -16,6 +16,15 @@ Each top-level directory is a package that mirrors `$HOME`.
 
 Preview first with `stow -nv <package>`.
 
+Settings that apps keep in macOS preferences instead of a file are written by
+[`macos/defaults.sh`](macos/defaults.sh) (not a stow package). Quit the apps it
+sets, then run it once:
+
+    sh macos/defaults.sh
+
+It sets Rex's Option key: the right one sends Alt, the left one types special
+characters, the same as `macos-option-as-alt = right` in the Ghostty config.
+
 ## Neovim
 
 See [`nvim/README.md`](nvim/README.md) for install notes and key bindings.
