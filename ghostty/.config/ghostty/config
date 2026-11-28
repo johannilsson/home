@@ -49,3 +49,8 @@ cursor-click-to-move = 1
 keybind = shift+enter=text:\n
 auto-update-channel=tip
 
+
+# Let Option produce special characters (e.g. Option+u, a → ä) like iTerm.
+# Ghostty treats Option as Alt by default on US layouts. Use "left" to keep
+# left Option as Alt (for Alt+b/Alt+f in the shell) and use right Option for ä/å/ö.
+macos-option-as-alt = false
